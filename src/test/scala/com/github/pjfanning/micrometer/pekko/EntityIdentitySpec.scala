@@ -86,7 +86,10 @@ class EntityIdentitySpec extends TestKitBaseSpec("EntityIdentitySpec") with Even
       system.stop(first)
       watcher.expectTerminated(first)
 
-      val second = system.actorOf(Props[OtherIdentityActor](), "tracked-identity-replaced")
+      // the watcher can be told that the actor has terminated just before its parent frees the name
+      val second = eventually(timeout(5.seconds)) {
+        system.actorOf(Props[OtherIdentityActor](), "tracked-identity-replaced")
+      }
       ping(second)
       ping(second)
 
