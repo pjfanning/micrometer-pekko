@@ -232,6 +232,11 @@ object ActorMonitors {
       super.processSystemMessage()
     }
 
+    override protected def recordMailboxDelta(delta: Int): Unit = {
+      routerMetrics.mailboxSize.increment(delta.toDouble)
+      super.recordMailboxDelta(delta)
+    }
+
     override protected def recordStashDelta(delta: Int): Unit = {
       routerMetrics.stashSize.increment(delta.toDouble)
       super.recordStashDelta(delta)
