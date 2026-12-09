@@ -18,7 +18,6 @@ import scala.concurrent.duration.DurationInt
 import org.apache.pekko.actor._
 import org.apache.pekko.monitor.instrumentation.CellInfo
 import org.apache.pekko.routing.{BalancingPool, Pool, RoundRobinPool}
-import org.apache.pekko.testkit.TestProbe
 import org.scalatest.concurrent.Eventually
 
 class RouterMailboxSizeSpec extends TestKitBaseSpec("RouterMailboxSizeSpec") with Eventually {
@@ -66,26 +65,28 @@ class RouterMailboxSizeSpec extends TestKitBaseSpec("RouterMailboxSizeSpec") wit
     }
 
     // The gauge outlives the router and is picked up again by the next router at the same path, so what
-    // its routees never handled must not be left in it.
+    // its routees never handled must not be left in it. Each routee stops on the first message it is
+    // given, which leaves the rest of what it was sent unhandled.
     "take the messages that stopped routees never handled back out" in {
       val gate = new CountDownLatch(1)
-      val router = createGatedRouter(RoundRobinPool(PoolSize), "tracked-mailbox-stopping-router", gate)
-      val watcher = TestProbe()
-      watcher.watch(router)
+      val router = system.actorOf(
+        RoundRobinPool(PoolSize).props(Props(new GatedRoutee(gate, stopOnFirstMessage = true))),
+        "tracked-mailbox-stopping-router")
 
-      try {
+      val metrics = try {
         (1 to Messages).foreach(_ => router ! "work")
         eventually(timeout(5.seconds)) {
           mailboxSizeOf(router) shouldEqual Messages.toDouble
         }
-        system.stop(router)
+        metricsOf(router)
       } finally {
         gate.countDown()
       }
-      watcher.expectTerminated(router, 10.seconds)
 
+      // a routee's share is taken out as it stops, which is before the one message it did handle is timed
       eventually(timeout(5.seconds)) {
-        mailboxSizeOf(router) shouldEqual 0.0
+        MeterLookup.gaugeValue(metrics.mailboxSize) shouldEqual Some(0.0)
+        metrics.timeInMailbox.timer.count() shouldEqual PoolSize.toLong
       }
     }
   }
@@ -93,16 +94,21 @@ class RouterMailboxSizeSpec extends TestKitBaseSpec("RouterMailboxSizeSpec") wit
   private def createGatedRouter(pool: Pool, name: String, gate: CountDownLatch): ActorRef =
     system.actorOf(pool.props(Props(new GatedRoutee(gate))), name)
 
-  private def mailboxSizeOf(router: ActorRef): Double = {
+  private def mailboxSizeOf(router: ActorRef): Double =
+    MeterLookup.gaugeValue(metricsOf(router).mailboxSize).getOrElse(-1.0)
+
+  private def metricsOf(router: ActorRef): RouterMetrics = {
     val entity = Entity(CellInfo.cellName(system, router), MetricsConfig.Router)
     RouterMetrics.hasMetricsFor(entity) shouldBe true
-    MeterLookup.gaugeValue(RouterMetrics.metricsFor(entity).get.mailboxSize).getOrElse(-1.0)
+    RouterMetrics.metricsFor(entity).get
   }
 }
 
-/** Holds every message it is given until the gate opens. */
-class GatedRoutee(gate: CountDownLatch) extends Actor {
+/** Holds every message it is given until the gate opens, and can then stop rather than go on to the next. */
+class GatedRoutee(gate: CountDownLatch, stopOnFirstMessage: Boolean = false) extends Actor {
   override def receive: Receive = {
-    case _ => gate.await()
+    case _ =>
+      gate.await()
+      if (stopOnFirstMessage) context.stop(self)
   }
 }
