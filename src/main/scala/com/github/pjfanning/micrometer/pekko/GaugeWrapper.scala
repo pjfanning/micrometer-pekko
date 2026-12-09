@@ -15,5 +15,7 @@ case class GaugeWrapper(registry: MeterRegistry, name: String, tags: Iterable[Ta
   def decrement(): Unit = increment(-1.0)
   def increment(): Unit = increment(1.0)
   def increment(d: Double): Unit = adder.add(d)
+  /** The current value, which can still be read once the gauge has been removed from the registry. */
+  def value: Double = adder.doubleValue
   private[pekko] def remove(): Unit = registry.remove(gauge)
 }

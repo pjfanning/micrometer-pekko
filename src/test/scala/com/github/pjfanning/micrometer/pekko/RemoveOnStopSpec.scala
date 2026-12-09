@@ -22,8 +22,8 @@ import org.apache.pekko.testkit.TestProbe
 import org.scalatest.concurrent.Eventually
 
 /**
- * `micrometer.pekko.metric.remove-on-stop`. The setting is off in the test configuration, as it is by
- * default, so it is switched on here for the tests that need it and put back afterwards.
+ * `micrometer.pekko.metric.remove-on-stop`. The setting is on in the test configuration, as it is by
+ * default. It is read once, so each test sets what it needs and the configured value is put back afterwards.
  */
 class RemoveOnStopSpec extends TestKitBaseSpec("RemoveOnStopSpec") with Eventually {
 
@@ -37,13 +37,13 @@ class RemoveOnStopSpec extends TestKitBaseSpec("RemoveOnStopSpec") with Eventual
   }
 
   "remove-on-stop" should {
-    "be off by default" in {
-      configured shouldBe false
+    "be on by default" in {
+      configured shouldBe true
     }
   }
 
   "the meters of an actor" should {
-    "stay registered when it stops, by default" in {
+    "stay registered when it stops, if the setting is off" in {
       MetricsConfig.setRemoveOnStop(false)
       val actor = createActor("tracked-kept-actor")
       val metrics = actorMetricsOf(actor)
