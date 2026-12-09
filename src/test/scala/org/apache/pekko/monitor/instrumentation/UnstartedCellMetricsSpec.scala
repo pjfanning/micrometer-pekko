@@ -65,9 +65,53 @@ class UnstartedCellMetricsSpec extends TestKitBaseSpec("UnstartedCellMetricsSpec
     }
   }
 
+  // A system message that arrives in the same window is queued on the UnstartedCell too. Watch is one,
+  // and an actor whose Watch is lost never tells its watcher that it has terminated.
+  "an actor watched before its cell is repointed" should {
+    "tell its watcher when it terminates" in {
+      val probe = TestProbe()
+      system.actorOf(Props(new WatchingStraightAway(ActorCount, probe.ref)), "watching-straight-away")
+
+      val unstartedAtWatch = probe.expectMsgType[WatchingStraightAway.AllTerminated](10.seconds).unstartedAtWatch
+      if (unstartedAtWatch == 0) {
+        cancel("no actor was still unstarted when it was watched")
+      }
+    }
+  }
+
   private def metricsFor(ref: ActorRef): ActorMetrics =
     ActorMetrics.metricsFor(Entity(CellInfo.cellName(system, ref), MetricsConfig.Actor)).get
 
   private def mailboxSizeOf(metrics: ActorMetrics): Double =
     MeterLookup.gaugeValue(metrics.mailboxSize).getOrElse(-1.0)
+}
+
+object WatchingStraightAway {
+  case class AllTerminated(unstartedAtWatch: Int)
+}
+
+/**
+ * Creates top level actors and watches each one straight away, then stops them all, and reports once it
+ * has been told that every one of them has terminated.
+ */
+class WatchingStraightAway(count: Int, report: ActorRef) extends Actor {
+  import WatchingStraightAway._
+
+  private var unstartedAtWatch = 0
+  private var terminated = 0
+
+  override def preStart(): Unit = {
+    val actors = (0 until count).map { i =>
+      val actor = context.system.actorOf(Props[ActorMetricsTestActor](), s"tracked-watched-unstarted-$i")
+      if (!actor.asInstanceOf[RepointableActorRef].isStarted) unstartedAtWatch += 1
+      context.watch(actor)
+    }
+    actors.foreach(context.system.stop)
+  }
+
+  override def receive: Receive = {
+    case Terminated(_) =>
+      terminated += 1
+      if (terminated == count) report ! AllTerminated(unstartedAtWatch)
+  }
 }

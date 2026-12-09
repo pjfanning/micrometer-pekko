@@ -16,13 +16,11 @@
  */
 package org.apache.pekko.monitor.instrumentation
 
-import org.apache.pekko.actor.{ActorCell, ActorRef, ActorSystem, Cell, InternalActorRef, UnstartedCell}
+import org.apache.pekko.actor.{ActorCell, ActorRef, ActorSystem, Cell, InternalActorRef}
 import org.apache.pekko.dispatch.Envelope
 import org.apache.pekko.dispatch.sysmsg.SystemMessage
 import org.aspectj.lang.ProceedingJoinPoint
 import org.aspectj.lang.annotation._
-
-import java.util.concurrent.locks.ReentrantLock
 
 @Aspect
 class ActorCellInstrumentation {
@@ -86,35 +84,10 @@ class ActorCellInstrumentation {
     }
   }
 
-  @Pointcut("execution(* org.apache.pekko.actor.UnstartedCell.replaceWith(*)) && this(unStartedCell) && args(cell)")
-  def replaceWithInRepointableActorRef(unStartedCell: UnstartedCell, cell: Cell): Unit = {}
-
-  @Around("replaceWithInRepointableActorRef(unStartedCell, cell)")
-  def aroundReplaceWithInRepointableActorRef(pjp: ProceedingJoinPoint, unStartedCell: UnstartedCell, cell: Cell): Unit = {
-    import ActorCellInstrumentation._
-    // TODO: Find a way to do this without resorting to reflection and, even better, without copy/pasting the Akka Code!
-    val queue = unstartedCellQueueField.get(unStartedCell).asInstanceOf[java.util.LinkedList[_]]
-    val lock = unstartedCellLockField.get(unStartedCell).asInstanceOf[ReentrantLock]
-
-    def locked[T](body: => T): T = {
-      lock.lock()
-      try body finally lock.unlock()
-    }
-
-    locked {
-      try {
-        while (!queue.isEmpty) {
-          queue.poll() match {
-            case s: SystemMessage => cell.sendSystemMessage(s) // TODO: ============= CHECK SYSTEM MESSAGESSSSS =========
-            case e: Envelope with InstrumentedEnvelope => cell.sendMessage(e)
-            case e: Envelope => cell.sendMessage(e)
-          }
-        }
-      } finally {
-        unStartedCell.self.swapCell(cell)
-      }
-    }
-  }
+  // UnstartedCell.replaceWith is left alone. It hands every queued envelope to the real cell through
+  // MessageDispatcher.dispatch, which is advised above, and it also drains the system messages that were
+  // queued, such as a Watch. Those are kept apart from the envelopes, and an advice that used to stand in
+  // for replaceWith here only knew about the envelopes, so it dropped them.
 
   // systemInvoke is declared on ActorCell itself rather than reaching it from one of the
   // org.apache.pekko.actor.dungeon traits, so unlike stop and handleInvokeFailure it needs no
@@ -129,20 +102,4 @@ class ActorCellInstrumentation {
 
   // ActorCell.stop and ActorCell.handleInvokeFailure are advised by ActorCellLifecycleInstrumentation, which
   // has to be written differently for Scala 2 and Scala 3.
-}
-
-object ActorCellInstrumentation {
-  private val (unstartedCellQueueField, unstartedCellLockField) = {
-    val unstartedCellClass = classOf[UnstartedCell]
-    val queueFieldName = "queue"
-
-    val queueField = unstartedCellClass.getDeclaredField(queueFieldName)
-    queueField.setAccessible(true)
-
-    val lockField = unstartedCellClass.getDeclaredField("lock")
-    lockField.setAccessible(true)
-
-    (queueField, lockField)
-  }
-
 }
