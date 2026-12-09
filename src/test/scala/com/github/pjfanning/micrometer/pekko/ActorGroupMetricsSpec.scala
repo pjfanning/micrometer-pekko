@@ -20,6 +20,8 @@ import org.apache.pekko.actor._
 import org.apache.pekko.routing.RoundRobinPool
 import org.apache.pekko.testkit.TestProbe
 
+import java.util.concurrent.CountDownLatch
+
 import scala.concurrent.duration.DurationInt
 
 class ActorGroupMetricsSpec extends TestKitBaseSpec("ActorGroupMetricsSpec") with ActorGroupMetricsBehaviours {
@@ -57,6 +59,31 @@ class ActorGroupMetricsSpec extends TestKitBaseSpec("ActorGroupMetricsSpec") wit
     }
   }
 
+  "the actor group metrics of a child actor" should {
+    // A top level actor is started asynchronously, so the messages sent to it straight after it is created
+    // may reach it through its UnstartedCell. A child is not, and these go straight to its mailbox.
+    "take the messages a stopped actor never handled back out of the mailbox size" in {
+      val gate = new CountDownLatch(1)
+      val reply = TestProbe()
+      system.actorOf(Props(new StoppingChildParent(gate, 3, reply.ref)), "tracked-stopping-parent")
+      val child = reply.expectMsgType[ActorRef](10.seconds)
+      reply.watch(child)
+
+      try {
+        eventually(timeout(5.seconds)) {
+          findGroupRecorder("tracked").getOrElse(MailboxMetricName, -1.0) shouldEqual 3.0
+        }
+      } finally {
+        gate.countDown()
+      }
+      reply.expectTerminated(child, 10.seconds)
+
+      eventually(timeout(5.seconds)) {
+        findGroupRecorder("tracked").getOrElse(MailboxMetricName, -1.0) shouldEqual 0.0
+      }
+    }
+  }
+
   def createTestPoolRouter(routerName: String): ActorRef = {
     val router = system.actorOf(RoundRobinPool(5).props(Props[RouterMetricsTestActor]()), routerName)
     val initialiseListener = TestProbe()
@@ -69,4 +96,15 @@ class ActorGroupMetricsSpec extends TestKitBaseSpec("ActorGroupMetricsSpec") wit
     router
   }
 
+}
+
+/**
+ * Creates a StoppingOnFirstMessageActor as its child, queues the messages up behind it and reports it.
+ */
+class StoppingChildParent(gate: CountDownLatch, messages: Int, reportTo: ActorRef) extends Actor {
+  private val child = context.actorOf(Props(new StoppingOnFirstMessageActor(gate)), "child")
+  (1 to messages).foreach(_ => child ! ActorMetricsTestActor.Discard)
+  reportTo ! child
+
+  override def receive: Receive = Actor.emptyBehavior
 }
