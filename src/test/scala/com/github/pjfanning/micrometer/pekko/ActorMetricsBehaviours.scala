@@ -1,11 +1,12 @@
 package com.github.pjfanning.micrometer.pekko
 
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.{CountDownLatch, TimeUnit}
 
 import scala.concurrent.duration.DurationInt
 
 import org.apache.pekko.actor.{ActorRef, ActorSystem}
 import org.apache.pekko.monitor.instrumentation.CellInfo
+import org.apache.pekko.testkit.TestProbe
 import io.micrometer.core.instrument.ImmutableTag
 import org.scalatest.concurrent.Eventually
 import org.scalatest.matchers.should.Matchers
@@ -47,6 +48,35 @@ trait ActorMetricsBehaviours extends Eventually { this: AnyWordSpecLike with Mat
         metrics.timeInMailbox.timer.count() shouldEqual 5L
         gaugeValue(metrics.mailboxSize) shouldEqual 0.0
       }
+    }
+
+    // The gauge outlives the actor and is picked up again by the next actor at the same path, so what a
+    // stopped actor never handled must not be left in it.
+    "take the messages a stopped actor never handled back out of its mailbox size" in {
+      val gate = new CountDownLatch(1)
+      val actor = flavour.createStoppingOnFirstMessage(system, "tracked-stopping-actor", gate)
+      val watcher = TestProbe()(system)
+      watcher.watch(actor)
+
+      val metrics = try {
+        (1 to 3).foreach(_ => flavour.sendDiscard(actor))
+        eventually(timeout(5.seconds)) {
+          val metrics = actorMetricsRecorderOf(actor).get
+          gaugeValue(metrics.mailboxSize) shouldEqual 3.0
+          metrics
+        }
+      } finally {
+        gate.countDown()
+      }
+      watcher.expectTerminated(actor, 10.seconds)
+
+      eventually(timeout(5.seconds)) {
+        gaugeValue(metrics.mailboxSize) shouldEqual 0.0
+      }
+      metrics.timeInMailbox.timer.count() shouldEqual 1L
+
+      flavour.sendDiscard(actor)
+      gaugeValue(metrics.mailboxSize) shouldEqual 0.0
     }
 
     "count the errors thrown by a tracked actor" in {

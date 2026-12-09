@@ -1,6 +1,8 @@
 package com.github.pjfanning.micrometer.pekko
 
-import org.apache.pekko.actor.{ActorRef, ActorSystem}
+import java.util.concurrent.{CountDownLatch, TimeUnit}
+
+import org.apache.pekko.actor.{Actor, ActorRef, ActorSystem, Props}
 import org.apache.pekko.actor.typed.{Behavior, SupervisorStrategy}
 import org.apache.pekko.actor.typed.scaladsl.Behaviors
 import org.apache.pekko.actor.typed.scaladsl.adapter._
@@ -30,6 +32,15 @@ sealed trait ActorFlavour {
   /** Sends a message the actor does not handle. */
   def sendUnhandled(ref: ActorRef): Unit
 
+  /**
+   * Creates an actor that does not start until the gate is opened, so that messages can be queued up behind
+   * it, and that stops on the first message it handles, leaving the rest in its mailbox.
+   */
+  def createStoppingOnFirstMessage(system: ActorSystem, actorName: String, gate: CountDownLatch): ActorRef
+
+  /** Sends a message that the actors of both `create` and `createStoppingOnFirstMessage` accept. */
+  def sendDiscard(ref: ActorRef): Unit
+
   override def toString: String = name
 }
 
@@ -55,6 +66,11 @@ object ActorFlavour {
     def fail(ref: ActorRef): Unit = ref ! Fail
 
     def sendUnhandled(ref: ActorRef): Unit = ref ! "unhandled"
+
+    def createStoppingOnFirstMessage(system: ActorSystem, actorName: String, gate: CountDownLatch): ActorRef =
+      system.actorOf(Props(new StoppingOnFirstMessageActor(gate)), actorName)
+
+    def sendDiscard(ref: ActorRef): Unit = ref ! Discard
   }
 
   case object Typed extends ActorFlavour {
@@ -77,6 +93,11 @@ object ActorFlavour {
     def fail(ref: ActorRef): Unit = ref.toTyped[Command] ! Fail
 
     def sendUnhandled(ref: ActorRef): Unit = ref.toTyped[Command] ! Unhandled
+
+    def createStoppingOnFirstMessage(system: ActorSystem, actorName: String, gate: CountDownLatch): ActorRef =
+      system.spawn(TypedMetricsTestActor.stoppingOnFirstMessage(gate), actorName).toClassic
+
+    def sendDiscard(ref: ActorRef): Unit = ref.toTyped[Command] ! Discard
   }
 
   val all: Seq[ActorFlavour] = Seq(Classic, Typed)
@@ -113,7 +134,23 @@ object TypedMetricsTestActor {
   def stopOnFailure(): Behavior[Command] =
     Behaviors.supervise(apply()).onFailure[Exception](SupervisorStrategy.stop)
 
+  def stoppingOnFirstMessage(gate: CountDownLatch): Behavior[Command] = Behaviors.setup { _ =>
+    gate.await(30, TimeUnit.SECONDS)
+    Behaviors.receiveMessage(_ => Behaviors.stopped)
+  }
+
   def backoffOnFailure(): Behavior[Command] =
     Behaviors.supervise(apply()).onFailure[Exception](
       SupervisorStrategy.restartWithBackoff(10.millis, 100.millis, 0.0))
+}
+
+/**
+ * The classic counterpart of TypedMetricsTestActor.stoppingOnFirstMessage.
+ */
+class StoppingOnFirstMessageActor(gate: CountDownLatch) extends Actor {
+  gate.await(30, TimeUnit.SECONDS)
+
+  override def receive: Receive = {
+    case _ => context.stop(self)
+  }
 }

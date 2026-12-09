@@ -81,6 +81,8 @@ class ActorCellInstrumentation {
     // restart its time in mailbox, so the context taken at the original enqueue is kept.
     if (instrumented.envelopeContext() == EnvelopeContext.Empty) {
       instrumented.setEnvelopeContext(actorInstrumentation(cell).captureEnvelopeContext())
+    } else if (cell.isInstanceOf[ActorCell]) {
+      actorInstrumentation(cell).processEnvelopeHandover()
     }
   }
 
