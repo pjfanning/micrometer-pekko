@@ -107,6 +107,7 @@ ThisBuild / githubWorkflowJavaVersions := Seq(
 ThisBuild / githubWorkflowTargetTags ++= Seq("v*")
 ThisBuild / githubWorkflowPublishTargetBranches := Seq(
   RefPredicate.Equals(Ref.Branch("main")),
+  RefPredicate.Equals(Ref.Branch("1.0.x")),
   RefPredicate.StartsWith(Ref.Tag("v"))
 )
 
