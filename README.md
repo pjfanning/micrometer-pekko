@@ -122,7 +122,7 @@ show up as ordinary actors rather than under the Actor Router metrics.
 #### Actor Router
 
 - One metric per router instance, summed across all routee actors, see [Identifying actors and routers](#identifying-actors-and-routers)
-- routeeCount (current active routees), stashSize (current size), routingTime, timeInMailbox, message count, system message count, error count, restart count
+- routeeCount (current active routees), mailboxSize (current size, derived in the same way as an actor's and summed across the routees), stashSize (current size), routingTime, timeInMailbox, message count, system message count, error count, restart count
 
 #### Identifying actors and routers
 
@@ -151,7 +151,8 @@ pekko_router_processing_time{path="MySystem/user/workers", system="MySystem", di
   itself, whichever dispatcher its routees run on
 - `class` is the actor's class. Every typed actor has the class of pekko's adapter,
   `org.apache.pekko.actor.typed.internal.adapter.ActorAdapter`
-- `routerClass` is the class of the router's configuration and `routeeClass` the actor class of its routees
+- `routerClass` is the class of the router's configuration and `routeeClass` the actor class of its routees. A
+  group router routes to actors that were created elsewhere, so its `routeeClass` is `unknown`
 
 Changing the style changes the names of these metrics, so dashboards and alerts that use them have to follow. The
 other metrics are the same in both styles.
