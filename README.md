@@ -157,6 +157,23 @@ pekko_router_processing_time{path="MySystem/user/workers", system="MySystem", di
 Changing the style changes the names of these metrics, so dashboards and alerts that use them have to follow. The
 other metrics are the same in both styles.
 
+#### Removing the meters of stopped actors and routers
+
+By default the meters of a tracked actor or router stay in the registry for the life of the JVM. A stopped actor
+goes on being reported with the values it had when it stopped, and the next actor at the same path carries on from
+them. An application that tracks many short lived actors individually, such as one per session, adds meters for
+every distinct path and never loses any.
+
+With `micrometer.pekko.metric.remove-on-stop = true` the meters are removed from the registry when the actor or
+router stops:
+
+- a stopped actor or router is no longer reported
+- the next one at the same path starts from zero, which a Prometheus `rate()` sees as a counter reset
+- a restart keeps the meters, because the actor has not stopped
+- a router's meters go when the router itself stops, not when one of its routees does
+- an actor that is created and stopped between two scrapes is never seen. Use an actor group for those
+- the actor group and actor system metrics are shared and are never removed
+
 #### Actor Group
 
 - Each actor group has its own include/exclude rules and you can define many groups with individual actors being allowed to be included in many groups - the metrics are summed across all actors in the group

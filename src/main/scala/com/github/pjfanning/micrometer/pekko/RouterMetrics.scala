@@ -71,6 +71,15 @@ object RouterMetrics {
 
   def hasMetricsFor(e: Entity): Boolean = map.contains(e)
 
+  /**
+   * Takes the meters of a stopped router out of the registry, so that the next router at the same path
+   * starts with new ones. The entity is only forgotten if these are still its metrics.
+   */
+  def remove(e: Entity, metrics: RouterMetrics): Unit = {
+    map.remove(e, metrics)
+    metrics.removeMeters()
+  }
+
   private[pekko] def tagsFor(e: Entity, dispatcher: String, routerClass: String, routeeClass: String): Seq[Tag] = {
     if (MetricsConfig.identifyByTags) {
       EntityTags.pathAndSystem(e, Path, System) ++ Seq(
@@ -107,4 +116,12 @@ class RouterMetrics(entity: Entity, dispatcher: String, routerClass: String, rou
   val errors = counter(metricName("pekko_router_error_count"), tags)
   val restarts = counter(metricName("pekko_router_restart_count"), tags)
   val systemMessages = counter(metricName("pekko_router_system_message_count"), tags)
+
+  // A meter that has been removed still accepts recordings, they just go nowhere, so the routees that are
+  // still stopping when the router's meters are removed do no harm.
+  private[pekko] def removeMeters(): Unit = {
+    Seq(mailboxSize, routeeCount, stashSize).foreach(removeGauge)
+    Seq(routingTime.timer, processingTime.timer, timeInMailbox.timer, messages, errors, restarts, systemMessages)
+      .foreach(meter => getRegistry.remove(meter))
+  }
 }

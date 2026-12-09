@@ -66,6 +66,17 @@ object MetricsConfig {
     }
   }
 
+  @volatile private var removeOnStopValue: Boolean = defaultConfig.getBoolean(s"$BaseConfig.metric.remove-on-stop")
+
+  /**
+   * Whether the meters of a tracked actor or router are taken out of the registry when it stops, rather
+   * than left there for the next actor or router at the same path.
+   */
+  def removeOnStop: Boolean = removeOnStopValue
+
+  // for the tests: the rest of the configuration is fixed for the life of the JVM
+  private[pekko] def setRemoveOnStop(value: Boolean): Unit = removeOnStopValue = value
+
   implicit class Syntax(val config: Config) extends AnyVal {
     def firstLevelKeys: Set[String] = {
       config.entrySet().asScala.map {
