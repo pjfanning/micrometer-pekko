@@ -16,11 +16,12 @@
  */
 package com.github.pjfanning.micrometer.pekko
 
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.{CountDownLatch, TimeUnit}
 
 import scala.concurrent.duration.DurationInt
 
 import org.apache.pekko.actor.ActorSystem
+import org.apache.pekko.testkit.TestProbe
 import io.micrometer.core.instrument.ImmutableTag
 import org.scalatest.BeforeAndAfterEach
 import org.scalatest.concurrent.Eventually
@@ -109,6 +110,35 @@ trait ActorGroupMetricsBehaviours extends BeforeAndAfterEach with Eventually {
         findGroupRecorder("tracked").getOrElse(LifetimeMetricName, -1.0) shouldEqual 1.0
       }
       ActorGroupMetrics.lifetime("tracked").timer.totalTime(TimeUnit.NANOSECONDS) should be >= 0.0
+    }
+
+    // The messages still queued when an actor stops go to dead letters and are never handled, and a message
+    // sent after that is never queued at all.
+    "take the messages a stopped actor never handled back out of the mailbox size of a tracked group" in {
+      val gate = new CountDownLatch(1)
+      val actor = flavour.createStoppingOnFirstMessage(system, "tracked-stopping-actor", gate)
+      val watcher = TestProbe()(system)
+      watcher.watch(actor)
+
+      try {
+        (1 to 3).foreach(_ => flavour.sendDiscard(actor))
+        eventually(timeout(5.seconds)) {
+          findGroupRecorder("tracked").getOrElse(MailboxMetricName, -1.0) shouldEqual 3.0
+        }
+      } finally {
+        gate.countDown()
+      }
+      watcher.expectTerminated(actor, 10.seconds)
+
+      eventually(timeout(5.seconds)) {
+        findGroupRecorder("tracked").getOrElse(MailboxMetricName, -1.0) shouldEqual 0.0
+      }
+      findGroupRecorder("tracked").getOrElse(MessageCountMetricName, -1.0) shouldEqual 3.0
+
+      flavour.sendDiscard(actor)
+      val afterStop = findGroupRecorder("tracked")
+      afterStop.getOrElse(MessageCountMetricName, -1.0) shouldEqual 4.0
+      afterStop.getOrElse(MailboxMetricName, -1.0) shouldEqual 0.0
     }
 
     "count the system messages handled by the actors of a tracked group" in {

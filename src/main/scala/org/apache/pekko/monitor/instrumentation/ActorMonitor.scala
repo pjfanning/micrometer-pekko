@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 
 trait ActorMonitor {
   def captureEnvelopeContext(): EnvelopeContext
+  def processEnvelopeHandover(): Unit
   def processMessage(pjp: ProceedingJoinPoint, envelopeContext: EnvelopeContext): AnyRef
   def processFailure(failure: Throwable): Unit
   def processRestart(): Unit
@@ -81,8 +82,11 @@ object ActorMonitors {
 
   val logger = LoggerFactory.getLogger(ActorMonitors.getClass)
 
+  private val MailboxClosed = Int.MinValue
+
   val ContextPropagationOnly = new ActorMonitor {
     def captureEnvelopeContext(): EnvelopeContext = EnvelopeContext()
+    def processEnvelopeHandover(): Unit = {}
 
     def processMessage(pjp: ProceedingJoinPoint, envelopeContext: EnvelopeContext): AnyRef = {
       pjp.proceed()
@@ -109,7 +113,6 @@ object ActorMonitors {
 
     override def captureEnvelopeContext(): EnvelopeContext = {
       actorMetrics.foreach { am =>
-        am.mailboxSize.increment()
         am.messages.increment()
       }
       super.captureEnvelopeContext()
@@ -133,7 +136,6 @@ object ActorMonitors {
 
         actorMetrics.foreach { am =>
           am.timeInMailbox.timer.record(timeInMailbox, TimeUnit.NANOSECONDS)
-          am.mailboxSize.decrement()
         }
         recordGroupMetrics(timeInMailbox)
       }
@@ -158,6 +160,13 @@ object ActorMonitors {
         am.systemMessages.increment()
       }
       super.processSystemMessage()
+    }
+
+    override protected def recordMailboxDelta(delta: Int): Unit = {
+      actorMetrics.foreach { am =>
+        am.mailboxSize.increment(delta.toDouble)
+      }
+      super.recordMailboxDelta(delta)
     }
 
     override protected def recordStashDelta(delta: Int): Unit = {
@@ -231,6 +240,8 @@ object ActorMonitors {
       trackingGroups: List[String], actorCellCreation: Boolean, dispatcherName: String) extends ActorMonitor {
     private val closed = new AtomicBoolean(false)
     private val lastStashSize = new AtomicInteger(0)
+    // What this actor currently adds to the mailbox size gauges, or MailboxClosed once it has stopped.
+    private val mailboxContribution = new AtomicInteger(0)
     private val createdAt = System.nanoTime()
 
     if (actorCellCreation) {
@@ -242,17 +253,46 @@ object ActorMonitors {
 
     def captureEnvelopeContext(): EnvelopeContext = {
       trackingGroups.foreach { group =>
-        ActorGroupMetrics.mailboxSize(group).increment()
         ActorGroupMetrics.messages(group).increment()
       }
+      if (adjustMailboxContribution(1)) recordMailboxDelta(1)
       EnvelopeContext()
+    }
+
+    // The envelope was counted into the gauges by the monitor of the UnstartedCell it was first sent to.
+    // This actor takes that count over, so that it is given back if the actor stops before handling the
+    // message. If the actor has stopped already, it is given back straight away.
+    def processEnvelopeHandover(): Unit = {
+      if (!adjustMailboxContribution(1)) recordMailboxDelta(-1)
+    }
+
+    // The mailbox size gauges are shared, by every actor of a group and by successive actors at one path,
+    // and are derived: up when a message is handed to the cell, down once it has been handled. A message
+    // still queued when the actor stops goes to dead letters and is never handled, and one sent after that
+    // is never queued at all. So each actor keeps count of what it has added, takes exactly that back out
+    // when it stops, see cleanup, and adds nothing from then on.
+    private def adjustMailboxContribution(delta: Int): Boolean = {
+      var applied = false
+      var open = true
+      while (open && !applied) {
+        val current = mailboxContribution.get()
+        if (current == MailboxClosed) open = false
+        else applied = mailboxContribution.compareAndSet(current, current + delta)
+      }
+      applied
+    }
+
+    protected def recordMailboxDelta(delta: Int): Unit = {
+      trackingGroups.foreach { group =>
+        ActorGroupMetrics.mailboxSize(group).increment(delta.toDouble)
+      }
     }
 
     protected def recordGroupMetrics(timeInMailbox: Long): Unit = {
       trackingGroups.foreach { group =>
         ActorGroupMetrics.timeInMailbox(group).timer.record(timeInMailbox, TimeUnit.NANOSECONDS)
-        ActorGroupMetrics.mailboxSize(group).decrement()
       }
+      if (adjustMailboxContribution(-1)) recordMailboxDelta(-1)
       // Recorded for every actor, not only the tracked ones, so that the per dispatcher view covers
       // everything running on the dispatcher. That is a timer recording on every message, hence the flag.
       if (MetricsConfig.dispatcherTimeInMailboxEnabled) {
@@ -320,6 +360,10 @@ object ActorMonitors {
         // A classic actor's stash is emptied in postStop, but a typed actor's StashBuffer is simply
         // dropped with it and the messages in it are never unstashed.
         adjustStash(_ => 0)
+        // Stopping is asynchronous: the message being handled, if any, and those still queued are all
+        // taken out here, and the handling of that one message then no longer counts down.
+        val remaining = mailboxContribution.getAndSet(MailboxClosed)
+        if (remaining != 0 && remaining != MailboxClosed) recordMailboxDelta(-remaining)
       }
     }
 
