@@ -32,10 +32,17 @@ trait RouterMonitor {
 
 object RouterMonitor {
 
+  def routerMetricsFor(cellInfo: CellInfo): Option[RouterMetrics] = cellInfo.router match {
+    case Some(router) =>
+      RouterMetrics.metricsFor(cellInfo.entity, router.dispatcherName, router.routerClassName,
+        router.routeeClassName)
+    case _ => RouterMetrics.metricsFor(cellInfo.entity)
+  }
+
   def createRouterInstrumentation(cell: Cell): RouterMonitor = {
     val cellInfo = CellInfo.cellInfoFor(cell, cell.system, cell.self, cell.parent, false)
     if (cellInfo.isTracked) {
-      RouterMetrics.metricsFor(cellInfo.entity) match {
+      routerMetricsFor(cellInfo) match {
         case Some(rm) => new MetricsOnlyRouterMonitor(cellInfo.entity, rm)
         case _ => NoOpRouterMonitor
       }

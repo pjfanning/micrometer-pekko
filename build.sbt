@@ -72,6 +72,11 @@ logBuffered := false
 
 Test / javaOptions += s"""-Dconfig.resource=${sysPropOrDefault("config.resource", "application.conf")}"""
 
+// The per actor and per router metrics are named in one of two styles, chosen by configuration that is
+// read once per JVM, so the tests are run a second time for the style that is not the default.
+addCommandAlias("testIdentifiedByTags",
+  """; set Test / javaOptions += "-Dconfig.resource=application-tags.conf"; test""")
+
 publishMavenStyle := true
 
 Test / publishArtifact := false
@@ -109,6 +114,12 @@ ThisBuild / githubWorkflowPublishTargetBranches := Seq(
   RefPredicate.Equals(Ref.Branch("main")),
   RefPredicate.Equals(Ref.Branch("1.0.x")),
   RefPredicate.StartsWith(Ref.Tag("v"))
+)
+
+ThisBuild / githubWorkflowBuild := Seq(
+  WorkflowStep.Sbt(List("test"), name = Some("Build project")),
+  WorkflowStep.Sbt(List("testIdentifiedByTags"),
+    name = Some("Test with actors and routers identified by tags"))
 )
 
 ThisBuild / githubWorkflowPublish := Seq(

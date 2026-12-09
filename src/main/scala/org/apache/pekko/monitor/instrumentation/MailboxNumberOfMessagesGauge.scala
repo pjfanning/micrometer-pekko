@@ -18,6 +18,8 @@ package org.apache.pekko.monitor.instrumentation
 
 import java.util.function.ToDoubleFunction
 
+import scala.collection.JavaConverters._
+
 import com.github.pjfanning.micrometer.pekko.{ActorMetrics, MetricsConfig, PekkoMetricRegistry}
 import io.micrometer.core.instrument.{Gauge, Meter}
 import org.apache.pekko.actor.ActorCell
@@ -40,6 +42,7 @@ private[instrumentation] object MailboxNumberOfMessagesGauge {
     if (MetricsConfig.mailboxNumberOfMessagesEnabled) {
       // micrometer holds the cell weakly, so a stopped actor does not keep its cell alive
       val gauge = Gauge.builder(metrics.mailboxNumberOfMessagesName, cell, numberOfMessages)
+        .tags(metrics.tags.asJava)
         .register(PekkoMetricRegistry.getRegistry)
       Some(gauge.getId)
     } else {

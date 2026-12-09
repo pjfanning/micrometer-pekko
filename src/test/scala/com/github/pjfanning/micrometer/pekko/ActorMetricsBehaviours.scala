@@ -191,11 +191,11 @@ trait ActorMetricsBehaviours extends Eventually { this: AnyWordSpecLike with Mat
   }
 
   def mailboxNumberOfMessages(metrics: ActorMetrics): Option[Double] = {
-    Option(PekkoMetricRegistry.getRegistry.find(metrics.mailboxNumberOfMessagesName).gauge()).map(_.value())
+    MeterLookup.gaugeValue(metrics.mailboxNumberOfMessagesName, metrics.tags)
   }
 
   def gaugeValue(gauge: GaugeWrapper): Double =
-    PekkoMetricRegistry.getRegistry.find(gauge.name).gauge().value()
+    MeterLookup.gaugeValue(gauge).get
 
   def actorSystemMetric(metricName: String): Option[Double] =
     PekkoMetricRegistry.metricsForTags(Seq(new ImmutableTag(ActorSystemMetrics.ActorSystem, system.name)))

@@ -68,8 +68,6 @@ class UnstartedCellMetricsSpec extends TestKitBaseSpec("UnstartedCellMetricsSpec
   private def metricsFor(ref: ActorRef): ActorMetrics =
     ActorMetrics.metricsFor(Entity(CellInfo.cellName(system, ref), MetricsConfig.Actor)).get
 
-  private def mailboxSizeOf(metrics: ActorMetrics): Double = {
-    val gauge = PekkoMetricRegistry.getRegistry.find(s"pekko_actor_mailbox_size_${metrics.actorName}").gauge()
-    if (gauge == null) -1.0 else gauge.value()
-  }
+  private def mailboxSizeOf(metrics: ActorMetrics): Double =
+    MeterLookup.gaugeValue(metrics.mailboxSize).getOrElse(-1.0)
 }
