@@ -56,12 +56,10 @@ class RouterRouteeMetricsSpec extends TestKitBaseSpec("RouterRouteeMetricsSpec")
     }
   }
 
-  // the per-router metrics carry no tags, so they are looked up by name among the untagged meters
   private def routeeCountOf(router: ActorRef): Double = {
     val entity = Entity(CellInfo.cellName(system, router), MetricsConfig.Router)
     val metrics = RouterMetrics.metricsFor(entity).get
-    PekkoMetricRegistry.metricsForTags(Seq.empty)
-      .getOrElse(s"pekko_router_routee_count_${metrics.actorName}", -1.0)
+    MeterLookup.gaugeValue(metrics.routeeCount).getOrElse(-1.0)
   }
 
   private def createTestPoolRouter(routerName: String): ActorRef = {

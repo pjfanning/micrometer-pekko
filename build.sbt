@@ -77,6 +77,11 @@ logBuffered := false
 
 Test / javaOptions += s"""-Dconfig.resource=${sysPropOrDefault("config.resource", "application.conf")}"""
 
+// The per actor and per router metrics are named in one of two styles, chosen by configuration that is
+// read once per JVM, so the tests are run a second time for the style that is not the default.
+addCommandAlias("testIdentifiedByTags",
+  """; set Test / javaOptions += "-Dconfig.resource=application-tags.conf"; test""")
+
 // pekko 2.0.0's artery pulls agrona 2.x, whose UnsafeApi reads jdk.internal.misc.Unsafe rather than
 // sun.misc.Unsafe. JDK 17 does not export that package to the unnamed module, so remoting fails to
 // initialise with an IllegalAccessError before this flag. pekko 1.7.0 pulls agrona 1.x and needs nothing.
@@ -119,6 +124,12 @@ ThisBuild / githubWorkflowPublishTargetBranches := Seq(
   RefPredicate.Equals(Ref.Branch("main")),
   RefPredicate.Equals(Ref.Branch("1.0.x")),
   RefPredicate.StartsWith(Ref.Tag("v"))
+)
+
+ThisBuild / githubWorkflowBuild := Seq(
+  WorkflowStep.Sbt(List("test"), name = Some("Build project")),
+  WorkflowStep.Sbt(List("testIdentifiedByTags"),
+    name = Some("Test with actors and routers identified by tags"))
 )
 
 ThisBuild / githubWorkflowPublish := Seq(

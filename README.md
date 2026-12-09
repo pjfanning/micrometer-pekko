@@ -105,7 +105,7 @@ collected when `micrometer.pekko.match.events` is enabled (it is on by default).
 
 #### Actor
 
-- One metric per actor instance
+- One metric per actor instance, see [Identifying actors and routers](#identifying-actors-and-routers)
 - mailboxSize (current size, derived from messages handed to the actor and handled by it), stashSize (current size), processingTime, timeInMailbox, message count, system message count, error count, restart count
 - mailboxNumberOfMessages, read directly from the actor's mailbox rather than derived. Off by default: it is evaluated on every scrape and the default unbounded mailbox is backed by a `ConcurrentLinkedQueue`, whose `size()` walks the queue. Enable with `micrometer.pekko.mailbox.number-of-messages.enabled = true`
 
@@ -121,8 +121,40 @@ show up as ordinary actors rather than under the Actor Router metrics.
 
 #### Actor Router
 
-- One metric per router instance, summed across all routee actors
+- One metric per router instance, summed across all routee actors, see [Identifying actors and routers](#identifying-actors-and-routers)
 - routeeCount (current active routees), stashSize (current size), routingTime, timeInMailbox, message count, system message count, error count, restart count
+
+#### Identifying actors and routers
+
+`micrometer.pekko.metric.identity-style` sets how the actor and actor router metrics identify the actor or router.
+
+With the default, `name`, its path is part of the metric name and the metrics have no tags. The path is lower
+cased, and `/` and any other character that is not valid in a metric name is replaced by `_`:
+
+```
+pekko_actor_processing_time_mysystem_user_orders
+pekko_router_processing_time_mysystem_user_workers
+```
+
+With `tags`, the metric names are fixed and the actor or router is identified by tags, so that one metric can be
+queried, aggregated and alerted on across actors:
+
+```
+pekko_actor_processing_time{path="MySystem/user/orders", system="MySystem", dispatcher="pekko.actor.default-dispatcher", class="com.example.Orders"}
+pekko_router_processing_time{path="MySystem/user/workers", system="MySystem", dispatcher="pekko.actor.default-dispatcher", routerClass="org.apache.pekko.routing.RoundRobinPool", routeeClass="com.example.Worker"}
+```
+
+- `path` is the name of the actor system followed by the actor's path, unaltered. It is the same string that the
+  `metric.filters` includes and excludes are matched against
+- `system` is the name of the actor system
+- `dispatcher` is the id of the dispatcher that the actor runs on. For a router it is the dispatcher of the router
+  itself, whichever dispatcher its routees run on
+- `class` is the actor's class. Every typed actor has the class of pekko's adapter,
+  `org.apache.pekko.actor.typed.internal.adapter.ActorAdapter`
+- `routerClass` is the class of the router's configuration and `routeeClass` the actor class of its routees
+
+Changing the style changes the names of these metrics, so dashboards and alerts that use them have to follow. The
+other metrics are the same in both styles.
 
 #### Actor Group
 
