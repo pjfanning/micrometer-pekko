@@ -55,7 +55,11 @@ trait ActorGroupMetricsBehaviours extends BeforeAndAfterEach with Eventually {
       val map = findGroupRecorder("tracked")
       map.getOrElse(ActorCountMetricName, -1.0) shouldEqual 1.0
       map.getOrElse(MessageCountMetricName, -1.0) shouldEqual 1.0
-      map.getOrElse(MailboxMetricName, -1.0) shouldEqual 0.0
+      // the actor replies while it is handling the message, which is before the message is counted back
+      // out of the mailbox size
+      eventually(timeout(5.seconds)) {
+        findGroupRecorder("tracked").getOrElse(MailboxMetricName, -1.0) shouldEqual 0.0
+      }
 
       system.stop(trackedActor)
       eventually(timeout(5.seconds)) {
