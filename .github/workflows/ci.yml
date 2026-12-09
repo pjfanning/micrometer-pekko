@@ -49,6 +49,9 @@ jobs:
       - name: Build project
         run: sbt '++ ${{ matrix.scala }}; test'
 
+      - name: Test with actors and routers identified by tags
+        run: sbt '++ ${{ matrix.scala }}; testIdentifiedByTags'
+
       - name: Compress target directories
         run: tar chf targets.tar target project/target
 

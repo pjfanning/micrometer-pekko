@@ -86,7 +86,7 @@ object ClassicTypedConsistencySpec {
 
   object Snapshot {
     private def gaugeValue(gauge: GaugeWrapper): Double =
-      PekkoMetricRegistry.getRegistry.find(gauge.name).gauge().value()
+      MeterLookup.gaugeValue(gauge).get
 
     def apply(metrics: ActorMetrics): Snapshot = Snapshot(
       metrics.messages.count(),

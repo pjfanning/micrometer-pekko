@@ -56,7 +56,9 @@ object ActorMonitor {
   }
 
   def createRegularActorMonitor(cellInfo: CellInfo, cell: Cell): ActorMonitor = {
-    val actorMetrics = if (cellInfo.isTracked) ActorMetrics.metricsFor(cellInfo.entity) else None
+    val actorMetrics = if (cellInfo.isTracked)
+      ActorMetrics.metricsFor(cellInfo.entity, cellInfo.dispatcherName, cellInfo.actorClassName)
+    else None
     val mailboxGauge = cell match {
       case actorCell: ActorCell if cellInfo.actorCellCreation =>
         actorMetrics.flatMap(MailboxNumberOfMessagesGauge.register(_, actorCell))
@@ -67,7 +69,7 @@ object ActorMonitor {
   }
 
   def createRouteeMonitor(cellInfo: CellInfo): ActorMonitor = {
-    RouterMetrics.metricsFor(cellInfo.entity) match {
+    RouterMonitor.routerMetricsFor(cellInfo) match {
       case Some(rm) =>
         new TrackedRoutee(cellInfo.entity, cellInfo.actorSystemName, rm, cellInfo.trackingGroups,
           cellInfo.actorCellCreation, cellInfo.dispatcherName)
