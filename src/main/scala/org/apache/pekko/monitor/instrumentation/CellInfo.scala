@@ -16,9 +16,9 @@
  */
 package org.apache.pekko.monitor.instrumentation
 
-import com.github.pjfanning.micrometer.pekko.{Entity, MetricsConfig}
+import com.github.pjfanning.micrometer.pekko.{Entity, MetricsConfig, RouterMetrics}
 import org.apache.pekko.actor.{ActorCell, ActorRef, ActorSystem, Cell, Props, UnstartedCell}
-import org.apache.pekko.routing.{NoRouter, RoutedActorCell, RoutedActorRef}
+import org.apache.pekko.routing.{Group, NoRouter, RoutedActorCell, RoutedActorRef}
 
 case class CellInfo(entity: Entity, actorSystemName: String, isRouter: Boolean, isRoutee: Boolean, isTracked: Boolean,
     trackingGroups: List[String], actorCellCreation: Boolean, dispatcherName: String, actorClassName: String,
@@ -47,10 +47,16 @@ object CellInfo {
     case _                        => cell.props.dispatcher
   }
 
-  // the actor class of a router's own props is pekko's RouterActor, so the routee class is taken from the
-  // props that the routees are created from
-  private def routerInfo(routerProps: Props, dispatcherName: String, routeeProps: Props): RouterInfo =
-    RouterInfo(dispatcherName, routerProps.routerConfig.getClass.getName, routeeProps.actorClass().getName)
+  // The actor class of a router's own props is pekko's RouterActor, so the routee class is taken from the
+  // props that the routees are created from. A group creates no routees: it routes to actors that were
+  // created elsewhere and that it only knows by path, so their class is not known.
+  private def routerInfo(routerProps: Props, dispatcherName: String, routeeProps: Props): RouterInfo = {
+    val routeeClassName = routerProps.routerConfig match {
+      case _: Group => RouterMetrics.Unknown
+      case _        => routeeProps.actorClass().getName
+    }
+    RouterInfo(dispatcherName, routerProps.routerConfig.getClass.getName, routeeClassName)
+  }
 
   def cellInfoFor(cell: Cell, system: ActorSystem, ref: ActorRef, parent: ActorRef, actorCellCreation: Boolean): CellInfo = {
     def hasRouterProps(cell: Cell): Boolean = cell.props.deploy.routerConfig != NoRouter

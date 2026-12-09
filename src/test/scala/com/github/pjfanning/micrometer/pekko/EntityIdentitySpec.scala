@@ -16,7 +16,7 @@ import scala.concurrent.duration.DurationInt
 
 import io.micrometer.core.instrument.{Meter, Tag}
 import org.apache.pekko.actor._
-import org.apache.pekko.routing.RoundRobinPool
+import org.apache.pekko.routing.{RoundRobinGroup, RoundRobinPool}
 import org.apache.pekko.testkit.TestProbe
 import org.scalatest.concurrent.Eventually
 
@@ -116,7 +116,7 @@ class EntityIdentitySpec extends TestKitBaseSpec("EntityIdentitySpec") with Even
       ping(router)
 
       val metricNames = Seq("pekko_router_routing_time", "pekko_router_processing_time",
-        "pekko_router_message_count", "pekko_router_routee_count")
+        "pekko_router_message_count", "pekko_router_routee_count", "pekko_router_mailbox_size")
 
       metricNames.foreach { metricName =>
         val named = metersNamed(s"${metricName}_entityidentityspec_user_tracked_identity_router")
@@ -136,6 +136,33 @@ class EntityIdentitySpec extends TestKitBaseSpec("EntityIdentitySpec") with Even
             tagged shouldBe empty
           }
         }
+      }
+    }
+  }
+
+  "the router metrics of a group" should {
+    // a group routes to actors that it did not create, so it cannot say what class they are
+    "not claim to know the class of the routees" in {
+      val routee = system.actorOf(Props[RouterMetricsTestActor](), "identity-group-routee")
+      val router = system.actorOf(RoundRobinGroup(List(routee.path.toStringWithoutAddress)).props(),
+        "tracked-identity-group")
+      ping(router)
+
+      val named = metersNamed("pekko_router_routing_time_entityidentityspec_user_tracked_identity_group")
+      val tagged = metersNamed("pekko_router_routing_time")
+        .filter(hasPath("EntityIdentitySpec/user/tracked-identity-group"))
+
+      if (byTags) {
+        named shouldBe empty
+        tagged.map(tagsOf) shouldEqual Seq(Map(
+          "path" -> "EntityIdentitySpec/user/tracked-identity-group",
+          "system" -> "EntityIdentitySpec",
+          "dispatcher" -> DefaultDispatcher,
+          "routerClass" -> classOf[RoundRobinGroup].getName,
+          "routeeClass" -> "unknown"))
+      } else {
+        named.map(tagsOf) shouldEqual Seq(Map.empty)
+        tagged shouldBe empty
       }
     }
   }

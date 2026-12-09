@@ -96,6 +96,8 @@ class RouterMetrics(entity: Entity, dispatcher: String, routerClass: String, rou
   val tags: Seq[Tag] = RouterMetrics.tagsFor(entity, dispatcher, routerClass, routeeClass)
   private def metricName(name: String): String = EntityTags.metricName(name, actorName)
 
+  // derived in the same way as an actor's, and summed across the router's routees
+  val mailboxSize = gauge(metricName("pekko_router_mailbox_size"), tags)
   val routeeCount = gauge(metricName("pekko_router_routee_count"), tags)
   val stashSize = gauge(metricName("pekko_router_stash_size"), tags)
   val routingTime = timer(metricName("pekko_router_routing_time"), tags)
