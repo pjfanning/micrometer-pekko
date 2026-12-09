@@ -114,16 +114,20 @@ trait ActorGroupMetricsBehaviours extends BeforeAndAfterEach with Eventually {
 
     // The messages still queued when an actor stops go to dead letters and are never handled, and a message
     // sent after that is never queued at all.
+    //
+    // Asserted on a group that only this actor belongs to. The gauges of a group are shared, and an actor
+    // of an earlier test can still be counting a message back out after beforeEach has cleared the
+    // registry, which leaves the "tracked" gauge at -1 for the whole of this test.
     "take the messages a stopped actor never handled back out of the mailbox size of a tracked group" in {
       val gate = new CountDownLatch(1)
-      val actor = flavour.createStoppingOnFirstMessage(system, "tracked-stopping-actor", gate)
+      val actor = flavour.createStoppingOnFirstMessage(system, "tracked-group-stopping-actor", gate)
       val watcher = TestProbe()(system)
       watcher.watch(actor)
 
       try {
         (1 to 3).foreach(_ => flavour.sendDiscard(actor))
         eventually(timeout(5.seconds)) {
-          findGroupRecorder("tracked").getOrElse(MailboxMetricName, -1.0) shouldEqual 3.0
+          findGroupRecorder("stopping-actor").getOrElse(MailboxMetricName, -1.0) shouldEqual 3.0
         }
       } finally {
         gate.countDown()
@@ -131,12 +135,12 @@ trait ActorGroupMetricsBehaviours extends BeforeAndAfterEach with Eventually {
       watcher.expectTerminated(actor, 10.seconds)
 
       eventually(timeout(5.seconds)) {
-        findGroupRecorder("tracked").getOrElse(MailboxMetricName, -1.0) shouldEqual 0.0
+        findGroupRecorder("stopping-actor").getOrElse(MailboxMetricName, -1.0) shouldEqual 0.0
       }
-      findGroupRecorder("tracked").getOrElse(MessageCountMetricName, -1.0) shouldEqual 3.0
+      findGroupRecorder("stopping-actor").getOrElse(MessageCountMetricName, -1.0) shouldEqual 3.0
 
       flavour.sendDiscard(actor)
-      val afterStop = findGroupRecorder("tracked")
+      val afterStop = findGroupRecorder("stopping-actor")
       afterStop.getOrElse(MessageCountMetricName, -1.0) shouldEqual 4.0
       afterStop.getOrElse(MailboxMetricName, -1.0) shouldEqual 0.0
     }
