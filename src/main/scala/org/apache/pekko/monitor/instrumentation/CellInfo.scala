@@ -17,11 +17,18 @@
 package org.apache.pekko.monitor.instrumentation
 
 import com.github.pjfanning.micrometer.pekko.{Entity, MetricsConfig}
-import org.apache.pekko.actor.{ActorCell, ActorRef, ActorSystem, Cell}
-import org.apache.pekko.routing.{NoRouter, RoutedActorRef}
+import org.apache.pekko.actor.{ActorCell, ActorRef, ActorSystem, Cell, Props, UnstartedCell}
+import org.apache.pekko.routing.{NoRouter, RoutedActorCell, RoutedActorRef}
 
 case class CellInfo(entity: Entity, actorSystemName: String, isRouter: Boolean, isRoutee: Boolean, isTracked: Boolean,
-    trackingGroups: List[String], actorCellCreation: Boolean, dispatcherName: String)
+    trackingGroups: List[String], actorCellCreation: Boolean, dispatcherName: String, actorClassName: String,
+    router: Option[RouterInfo] = None)
+
+/**
+ * What identifies a router. It is taken from the router itself for its routees too, so that a router and
+ * its routees, which share one set of metrics, agree on it.
+ */
+case class RouterInfo(dispatcherName: String, routerClassName: String, routeeClassName: String)
 
 object CellInfo {
 
@@ -31,12 +38,19 @@ object CellInfo {
   def cellName(system: ActorSystem, ref: ActorRef): String =
     s"""${system.name}/${ref.path.elements.mkString("/")}"""
 
-  // the running dispatcher where there is one, falling back to what the props asked for - an UnstartedCell
-  // has no dispatcher of its own yet
+  // the running dispatcher where there is one. An UnstartedCell has no dispatcher of its own yet, but its
+  // ref already holds the one that the ActorCell replacing it will run on, which need not be the one the
+  // props asked for.
   def dispatcherNameFor(cell: Cell): String = cell match {
-    case actorCell: ActorCell => actorCell.dispatcher.id
-    case _                    => cell.props.dispatcher
+    case actorCell: ActorCell     => actorCell.dispatcher.id
+    case unstarted: UnstartedCell => unstarted.self.dispatcher.id
+    case _                        => cell.props.dispatcher
   }
+
+  // the actor class of a router's own props is pekko's RouterActor, so the routee class is taken from the
+  // props that the routees are created from
+  private def routerInfo(routerProps: Props, dispatcherName: String, routeeProps: Props): RouterInfo =
+    RouterInfo(dispatcherName, routerProps.routerConfig.getClass.getName, routeeProps.actorClass().getName)
 
   def cellInfoFor(cell: Cell, system: ActorSystem, ref: ActorRef, parent: ActorRef, actorCellCreation: Boolean): CellInfo = {
     def hasRouterProps(cell: Cell): Boolean = cell.props.deploy.routerConfig != NoRouter
@@ -56,7 +70,19 @@ object CellInfo {
     val isTracked = !isRootSupervisor && MetricsConfig.shouldTrack(category, name)
     val trackingGroups = if(isRoutee && isRootSupervisor) List() else MetricsConfig.actorShouldBeTrackedUnderGroups(name)
 
+    val dispatcherName = dispatcherNameFor(cell)
+    val router = parent match {
+      case routerRef: RoutedActorRef => Some(routerInfo(routerRef.props, routerRef.dispatcher.id, cell.props))
+      case _ if isRouter =>
+        val routeeProps = cell match {
+          case routerCell: RoutedActorCell => routerCell.routeeProps
+          case _                           => cell.props
+        }
+        Some(routerInfo(cell.props, dispatcherName, routeeProps))
+      case _ => None
+    }
+
     CellInfo(entity, system.name, isRouter, isRoutee, isTracked, trackingGroups, actorCellCreation,
-      dispatcherNameFor(cell))
+      dispatcherName, cell.props.actorClass().getName, router)
   }
 }

@@ -21,10 +21,14 @@ import com.github.pjfanning.micrometer.pekko.impl.EntityFilter
 import scala.collection.JavaConverters._
 import scala.language.postfixOps
 import com.typesafe.config.{Config, ConfigFactory}
+import org.slf4j.LoggerFactory
 import com.github.pjfanning.micrometer.pekko.impl.{EntityFilter, GlobPathFilter, RegexPathFilter}
 
 object MetricsConfig {
+  private val logger = LoggerFactory.getLogger(MetricsConfig.getClass)
   private val BaseConfig = "micrometer.pekko"
+  private[pekko] val IdentityStyleName = "name"
+  private[pekko] val IdentityStyleTags = "tags"
   val Dispatcher = "pekko-dispatcher"
   val Router = "pekko-router"
   val Actor = "pekko-actor"
@@ -43,6 +47,23 @@ object MetricsConfig {
     defaultConfig.getBoolean(s"$BaseConfig.dispatcher.time-in-mailbox.enabled")
   lazy val useMicrometerExecutorServiceMetrics: Boolean = {
     defaultConfig.getString(s"$BaseConfig.executor-service.style") == "core"
+  }
+
+  /**
+   * Whether the per actor and per router metrics have a fixed name and identify the actor or router with
+   * tags, rather than carrying its path in the metric name.
+   */
+  lazy val identifyByTags: Boolean = {
+    val path = s"$BaseConfig.metric.identity-style"
+    defaultConfig.getString(path) match {
+      case IdentityStyleTags => true
+      case IdentityStyleName => false
+      case other =>
+        // read while an actor is being created, so an unknown value must not be allowed to fail that
+        logger.warn(s"""Unknown $path "$other", expected "$IdentityStyleName" or "$IdentityStyleTags". """ +
+          s"""Using "$IdentityStyleName".""")
+        false
+    }
   }
 
   implicit class Syntax(val config: Config) extends AnyVal {

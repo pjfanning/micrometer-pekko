@@ -123,10 +123,8 @@ class TypedStashMetricsSpec extends TestKitBaseSpec("TypedStashMetricsSpec") wit
   private def actorMetricsOf(ref: ActorRef): ActorMetrics =
     ActorMetrics.metricsFor(Entity(CellInfo.cellName(system, ref), MetricsConfig.Actor)).get
 
-  private def stashSizeOf(metrics: ActorMetrics): Double = {
-    val gauge = PekkoMetricRegistry.getRegistry.find(s"pekko_actor_stash_size_${metrics.actorName}").gauge()
-    if (gauge == null) -1.0 else gauge.value()
-  }
+  private def stashSizeOf(metrics: ActorMetrics): Double =
+    MeterLookup.gaugeValue(metrics.stashSize).getOrElse(-1.0)
 
   private def groupStashSize(group: String): Double =
     PekkoMetricRegistry.metricsForTags(Seq(new ImmutableTag(ActorGroupMetrics.GroupName, group)))
