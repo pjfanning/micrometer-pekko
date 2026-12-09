@@ -62,6 +62,11 @@ class ActorGroupMetricsSpec extends TestKitBaseSpec("ActorGroupMetricsSpec") wit
   "the actor group metrics of a child actor" should {
     // A top level actor is started asynchronously, so the messages sent to it straight after it is created
     // may reach it through its UnstartedCell. A child is not, and these go straight to its mailbox.
+    //
+    // Asserted on a group that only this child belongs to. The gauges of a group are shared, and the
+    // routees of the preceding test are still running: one of them replies before its own handling of the
+    // message is counted back out, so that count can land after beforeEach has cleared the registry and
+    // leave the "tracked" gauge at -1 for the whole of this test.
     "take the messages a stopped actor never handled back out of the mailbox size" in {
       val gate = new CountDownLatch(1)
       val reply = TestProbe()
@@ -71,7 +76,7 @@ class ActorGroupMetricsSpec extends TestKitBaseSpec("ActorGroupMetricsSpec") wit
 
       try {
         eventually(timeout(5.seconds)) {
-          findGroupRecorder("tracked").getOrElse(MailboxMetricName, -1.0) shouldEqual 3.0
+          findGroupRecorder("stopping-child").getOrElse(MailboxMetricName, -1.0) shouldEqual 3.0
         }
       } finally {
         gate.countDown()
@@ -79,7 +84,7 @@ class ActorGroupMetricsSpec extends TestKitBaseSpec("ActorGroupMetricsSpec") wit
       reply.expectTerminated(child, 10.seconds)
 
       eventually(timeout(5.seconds)) {
-        findGroupRecorder("tracked").getOrElse(MailboxMetricName, -1.0) shouldEqual 0.0
+        findGroupRecorder("stopping-child").getOrElse(MailboxMetricName, -1.0) shouldEqual 0.0
       }
     }
   }
