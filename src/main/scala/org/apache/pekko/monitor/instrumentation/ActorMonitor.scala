@@ -184,6 +184,12 @@ object ActorMonitors {
       mailboxGauge.foreach(MailboxNumberOfMessagesGauge.remove)
       super.cleanup()
     }
+
+    // After the gauges have been put right, so that an actor which stops without its meters being removed
+    // leaves them as it always has.
+    override protected def stopped(): Unit = {
+      if (MetricsConfig.removeOnStop) actorMetrics.foreach(ActorMetrics.remove(entity, _))
+    }
   }
 
   class TrackedRoutee(val entity: Entity, actorSystemName: String, routerMetrics: RouterMetrics,
@@ -371,8 +377,12 @@ object ActorMonitors {
         // taken out here, and the handling of that one message then no longer counts down.
         val remaining = mailboxContribution.getAndSet(MailboxClosed)
         if (remaining != 0 && remaining != MailboxClosed) recordMailboxDelta(-remaining)
+        stopped()
       }
     }
+
+    /** Called once, when the actor's cell stops, after everything above. */
+    protected def stopped(): Unit = {}
 
   }
 }

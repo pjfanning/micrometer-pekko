@@ -44,6 +44,15 @@ object PekkoMetricRegistry {
     gaugeMap.getOrElseUpdate(MeterKey(name, tags), GaugeWrapper(getRegistry, name, tags))
   }
 
+  /**
+   * Takes a gauge made by `gauge` out of its registry. The same name and tags then give a new gauge, where
+   * they would otherwise go on giving this one.
+   */
+  def removeGauge(gauge: GaugeWrapper): Unit = {
+    gaugeRegistryMap.get(gauge.registry).foreach(_.remove(MeterKey(gauge.name, gauge.tags), gauge))
+    gauge.remove()
+  }
+
   def summary(name: String, tags: Iterable[Tag], baseUnit: String): DistributionSummary = {
     val builder = DistributionSummary.builder(name).tags(tags.asJava).baseUnit(baseUnit)
     if (MetricsConfig.histogramBucketsEnabled) {

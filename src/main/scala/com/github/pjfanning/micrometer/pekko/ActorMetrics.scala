@@ -70,6 +70,15 @@ object ActorMetrics {
 
   def hasMetricsFor(e: Entity): Boolean = map.contains(e)
 
+  /**
+   * Takes the meters of a stopped actor out of the registry, so that the next actor at the same path starts
+   * with new ones. The entity is only forgotten if these are still its metrics.
+   */
+  def remove(e: Entity, metrics: ActorMetrics): Unit = {
+    map.remove(e, metrics)
+    metrics.removeMeters()
+  }
+
   private[pekko] def tagsFor(e: Entity, dispatcher: String, actorClass: String): Seq[Tag] = {
     if (MetricsConfig.identifyByTags) {
       EntityTags.pathAndSystem(e, Path, System) ++ Seq(
@@ -108,4 +117,12 @@ class ActorMetrics(entity: Entity, dispatcher: String, actorClass: String) {
   // read straight off the mailbox rather than derived from send/handle events, so it is registered
   // against a live cell by the instrumentation rather than created here
   val mailboxNumberOfMessagesName = metricName("pekko_actor_mailbox_number_of_messages")
+
+  // A meter that has been removed still accepts recordings, they just go nowhere, so an actor that is still
+  // handling a message as it stops does no harm.
+  private[pekko] def removeMeters(): Unit = {
+    Seq(mailboxSize, stashSize).foreach(removeGauge)
+    Seq(processingTime.timer, timeInMailbox.timer, messages, errors, restarts, systemMessages)
+      .foreach(meter => getRegistry.remove(meter))
+  }
 }

@@ -15,12 +15,18 @@ import scala.collection.JavaConverters._
 
 import io.micrometer.core.instrument.Tag
 
-/**
- * Looks a gauge up by its name and its tags. With `micrometer.pekko.metric.identity-style = "tags"` the
- * per actor and per router metrics share their names, so the name alone does not single one out.
- */
 object MeterLookup {
-  def gaugeValue(gauge: GaugeWrapper): Option[Double] = gaugeValue(gauge.name, gauge.tags)
+  /**
+   * Read from the gauge itself rather than through the registry, because the gauges of an actor or router
+   * are removed from the registry when it stops and the tests look at what they were left at.
+   */
+  def gaugeValue(gauge: GaugeWrapper): Option[Double] = Some(gauge.value)
+
+  /**
+   * Looks a gauge up in the registry by its name and its tags. With
+   * `micrometer.pekko.metric.identity-style = "tags"` the per actor and per router metrics share their
+   * names, so the name alone does not single one out.
+   */
 
   def gaugeValue(name: String, tags: Iterable[Tag]): Option[Double] =
     Option(PekkoMetricRegistry.getRegistry.find(name).tags(tags.asJava).gauge()).map(_.value())

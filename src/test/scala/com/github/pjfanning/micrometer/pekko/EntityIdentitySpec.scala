@@ -78,34 +78,11 @@ class EntityIdentitySpec extends TestKitBaseSpec("EntityIdentitySpec") with Even
       }
     }
 
+    // The meters of the first actor are left in place for this, so that both can be seen side by side.
     "give an actor of another class its own tagged metrics when it takes over a path" in {
-      val first = system.actorOf(Props[RouterMetricsTestActor](), "tracked-identity-replaced")
-      ping(first)
-      val watcher = TestProbe()
-      watcher.watch(first)
-      system.stop(first)
-      watcher.expectTerminated(first)
-
-      // the watcher can be told that the actor has terminated just before its parent frees the name
-      val second = eventually(timeout(5.seconds)) {
-        system.actorOf(Props[OtherIdentityActor](), "tracked-identity-replaced")
-      }
-      ping(second)
-      ping(second)
-
-      val named = metersNamed("pekko_actor_message_count_entityidentityspec_user_tracked_identity_replaced")
-      val tagged = metersNamed("pekko_actor_message_count")
-        .filter(hasPath("EntityIdentitySpec/user/tracked-identity-replaced"))
-
-      if (byTags) {
-        named shouldBe empty
-        tagged.map(m => tagsOf(m)("class") -> valueOf(m)).toMap shouldEqual Map(
-          classOf[RouterMetricsTestActor].getName -> 1.0,
-          classOf[OtherIdentityActor].getName -> 2.0)
-      } else {
-        named.map(valueOf) shouldEqual Seq(3.0)
-        tagged shouldBe empty
-      }
+      val removeOnStop = MetricsConfig.removeOnStop
+      MetricsConfig.setRemoveOnStop(false)
+      try takeOverAPath() finally MetricsConfig.setRemoveOnStop(removeOnStop)
     }
   }
 
@@ -167,6 +144,36 @@ class EntityIdentitySpec extends TestKitBaseSpec("EntityIdentitySpec") with Even
         named.map(tagsOf) shouldEqual Seq(Map.empty)
         tagged shouldBe empty
       }
+    }
+  }
+
+  private def takeOverAPath(): Unit = {
+    val first = system.actorOf(Props[RouterMetricsTestActor](), "tracked-identity-replaced")
+    ping(first)
+    val watcher = TestProbe()
+    watcher.watch(first)
+    system.stop(first)
+    watcher.expectTerminated(first)
+
+    // the watcher can be told that the actor has terminated just before its parent frees the name
+    val second = eventually(timeout(5.seconds)) {
+      system.actorOf(Props[OtherIdentityActor](), "tracked-identity-replaced")
+    }
+    ping(second)
+    ping(second)
+
+    val named = metersNamed("pekko_actor_message_count_entityidentityspec_user_tracked_identity_replaced")
+    val tagged = metersNamed("pekko_actor_message_count")
+      .filter(hasPath("EntityIdentitySpec/user/tracked-identity-replaced"))
+
+    if (byTags) {
+      named shouldBe empty
+      tagged.map(m => tagsOf(m)("class") -> valueOf(m)).toMap shouldEqual Map(
+        classOf[RouterMetricsTestActor].getName -> 1.0,
+        classOf[OtherIdentityActor].getName -> 2.0)
+    } else {
+      named.map(valueOf) shouldEqual Seq(3.0)
+      tagged shouldBe empty
     }
   }
 

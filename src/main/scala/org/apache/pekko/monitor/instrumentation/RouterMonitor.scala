@@ -19,7 +19,7 @@ package org.apache.pekko.monitor.instrumentation
 import org.aspectj.lang.ProceedingJoinPoint
 
 import org.apache.pekko.actor.Cell
-import com.github.pjfanning.micrometer.pekko.{Entity, RouterMetrics}
+import com.github.pjfanning.micrometer.pekko.{Entity, MetricsConfig, RouterMetrics}
 
 trait RouterMonitor {
   def processMessage(pjp: ProceedingJoinPoint): AnyRef
@@ -75,5 +75,7 @@ class MetricsOnlyRouterMonitor(entity: Entity, routerMetrics: RouterMetrics) ext
   def processFailure(failure: Throwable): Unit = {}
   def routeeAdded(): Unit = routerMetrics.routeeCount.increment()
   def routeeRemoved(): Unit = routerMetrics.routeeCount.decrement()
-  def cleanup(): Unit = {}
+
+  // Called when the router's own cell stops. Its routees share these metrics and stop after it.
+  def cleanup(): Unit = if (MetricsConfig.removeOnStop) RouterMetrics.remove(entity, routerMetrics)
 }
