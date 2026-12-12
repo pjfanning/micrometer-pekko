@@ -51,9 +51,6 @@
     <!-- For some weird reason ByteString produces a java.lang.VerifyError after going through the weaver. -->
     <exclude within="org.apache.pekko.util.ByteString"/>
 
-    <!-- Exclude pekko-cluster classes due to https://github.com/kontainers/micrometer-akka/issues/84 -->
-    <exclude within="org.apache.pekko.cluster..*"/>
-
     <!-- Exclude CallingThreadDispatcher, is only for test purposes -->
     <exclude within="org.apache.pekko.testkit.CallingThreadDispatcher"/>
   </weaver>

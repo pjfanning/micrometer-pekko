@@ -45,6 +45,8 @@ libraryDependencies ++= Seq(
   // pekko-actor-typed is on the test classpath, and a cluster provider swaps its local receptionist for
   // the cluster one, which lives here
   "org.apache.pekko" %% "pekko-cluster-typed" % pekkoVersion % Test,
+  // to check that the cluster modules, which are woven like the rest of pekko, weave without errors
+  "org.apache.pekko" %% "pekko-cluster-sharding-typed" % pekkoVersion % Test,
   "org.apache.pekko" %% "pekko-testkit" % pekkoVersion % Test,
   "org.scalatest" %% "scalatest" % "3.2.20" % Test,
   "ch.qos.logback" % "logback-classic" % "1.3.16" % Test
