@@ -66,6 +66,15 @@ object PekkoMetricRegistry {
     settableGaugeMap.getOrElseUpdate(MeterKey(name, tags), SettableGauge(getRegistry, name, tags))
   }
 
+  /**
+   * Takes a gauge made by `settableGauge` out of its registry. The same name and tags then give a new gauge,
+   * where they would otherwise go on giving this one.
+   */
+  def removeSettableGauge(gauge: SettableGauge): Unit = {
+    settableGaugeRegistryMap.get(gauge.registry).foreach(_.remove(MeterKey(gauge.name, gauge.tags), gauge))
+    gauge.remove()
+  }
+
   def timer(name: String, tags: Iterable[Tag]): TimerWrapper = {
     def createTimer = {
       val builder = Timer.builder(name).tags(tags.asJava)
