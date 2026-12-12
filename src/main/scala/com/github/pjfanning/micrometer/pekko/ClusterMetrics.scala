@@ -24,10 +24,8 @@ import io.micrometer.core.instrument.{ImmutableTag, Tag}
 import scala.collection.immutable.SortedSet
 
 /**
- * Cluster metrics are gathered by subscribing to the cluster event stream, not by weaving. `aop.xml`
- * excludes `org.apache.pekko.cluster..*` because of
- * [[https://github.com/kontainers/micrometer-akka/issues/84 issue 84]], so an aspect based approach is
- * closed off here. `Cluster.subscribe` is public API and needs no weaving, which sidesteps that entirely.
+ * Cluster metrics are gathered by subscribing to the cluster event stream, not by weaving.
+ * `Cluster.subscribe` is public API, so this does not depend on the internals of pekko-cluster.
  *
  * It also cannot start itself. Everything else in this library is driven by the java agent, but there is
  * no safe moment to call `Cluster(system)` on an actor system that may not be a cluster at all, so this
