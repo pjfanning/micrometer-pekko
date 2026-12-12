@@ -33,6 +33,7 @@ object MetricsConfig {
   val Router = "pekko-router"
   val Actor = "pekko-actor"
   val ActorGroups = "pekko-actor-groups"
+  val ActorAutoGroups = "pekko-actor-auto-groups"
 
   private val defaultConfig = ConfigFactory.defaultApplication().withFallback(ConfigFactory.defaultReferenceUnresolved())
   private val metricFiltersConfig = defaultConfig.getConfig(s"$BaseConfig.metric.filters")
@@ -76,6 +77,18 @@ object MetricsConfig {
 
   // for the tests: the rest of the configuration is fixed for the life of the JVM
   private[pekko] def setRemoveOnStop(value: Boolean): Unit = removeOnStopValue = value
+
+  @volatile private var autoGroupingEnabledValue: Boolean =
+    defaultConfig.getBoolean(s"$BaseConfig.auto-grouping.enabled")
+
+  /**
+   * Whether an actor that is neither tracked on its own nor in a configured actor group is put in a group
+   * made for it, named after its position in the actor tree, see `pekko-actor-auto-groups`.
+   */
+  def autoGroupingEnabled: Boolean = autoGroupingEnabledValue
+
+  // for the tests: the rest of the configuration is fixed for the life of the JVM
+  private[pekko] def setAutoGroupingEnabled(value: Boolean): Unit = autoGroupingEnabledValue = value
 
   implicit class Syntax(val config: Config) extends AnyVal {
     def firstLevelKeys: Set[String] = {

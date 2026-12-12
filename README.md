@@ -177,6 +177,28 @@ reported with the values it had when it stopped, and the next actor at the same 
 - Each actor group has its own include/exclude rules and you can define many groups with individual actors being allowed to be included in many groups - the metrics are summed across all actors in the group
 - actorCount (current active actors), mailboxSize (current size), stashSize (current size), processingTime, timeInMailbox, message count, system message count, error count, restart count, lifetime (recorded when each actor stops)
 
+#### Auto-grouping
+
+Set `micrometer.pekko.auto-grouping.enabled = true` to put every actor that is neither tracked on its own
+(`pekko-actor`) nor in one of the `pekko-actor-groups` in an actor group made for it, with the same metrics and
+`groupName` tag as a configured group. The group is named after the actor's position in the actor tree, with each
+level below the top one named by the actor's class rather than its name:
+
+- a top level actor: `<system>/<name>`, e.g. `mysystem/orders`
+- anything below: `<parent's group>/<simple class name>`, e.g. `mysystem/orders/Worker`
+
+So all the `Worker` children of `/user/orders` share one group, however many there are and whatever they are
+called, including anonymous ones (`$a`, `$b`, ...), and the number of groups is bounded by the number of actor
+classes at each level.
+
+- which actors are put in an auto group is decided by the `metric.filters.pekko-actor-auto-groups` filter, matched
+  against the actor's path. It defaults to `*/user/**`
+- routers and routees are left out: they have the router metrics
+- every typed actor has the same actor class, pekko's `ActorAdapter`, so the typed children of one parent all share
+  the group `<parent's group>/ActorAdapter`
+- it is off by default: the group metrics are recorded on every message of every actor in an auto group, and each
+  group is a new set of time series
+
 ## License
 
 ```
