@@ -70,6 +70,15 @@ com.github.pjfanning.micrometer.pekko.ClusterMetrics.monitor(system)
   Statuses nobody is in are reported as zero rather than left unregistered
 - unreachableMemberCount
 - isLeader (1 when this node is the cluster leader)
+- unreachableDataCenterCount (the data centres this node sees as unreachable)
+- memberReachable, one per member, tagged by `member` (the member's address): 1 while this node sees it as
+  reachable, 0 while it sees it as unreachable. This says which node is unreachable, where the count does not
+- memberStatus, one per member, tagged by `member` and `status`: 1, for the status the member is in now; the
+  gauge for its previous status is removed
+
+The per member gauges are removed when the member is removed from the cluster, so the addresses of restarted
+nodes do not pile up, and there are only as many as there are members. Turn them off with
+`micrometer.pekko.cluster.member-metrics.enabled = false`.
 
 These are gathered by subscribing to the cluster event stream rather than by weaving. `aop.xml` excludes
 `org.apache.pekko.cluster..*` because of

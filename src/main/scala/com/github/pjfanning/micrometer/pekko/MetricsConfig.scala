@@ -45,6 +45,8 @@ object MetricsConfig {
     defaultConfig.getBoolean(s"$BaseConfig.mailbox.number-of-messages.enabled")
   lazy val dispatcherTimeInMailboxEnabled: Boolean =
     defaultConfig.getBoolean(s"$BaseConfig.dispatcher.time-in-mailbox.enabled")
+  lazy val clusterMemberMetricsEnabled: Boolean =
+    defaultConfig.getBoolean(s"$BaseConfig.cluster.member-metrics.enabled")
   lazy val useMicrometerExecutorServiceMetrics: Boolean = {
     defaultConfig.getString(s"$BaseConfig.executor-service.style") == "core"
   }

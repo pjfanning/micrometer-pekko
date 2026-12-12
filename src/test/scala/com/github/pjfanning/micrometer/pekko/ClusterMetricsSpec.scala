@@ -19,8 +19,10 @@ package com.github.pjfanning.micrometer.pekko
 import scala.concurrent.Await
 import scala.concurrent.duration.DurationInt
 
-import org.apache.pekko.actor.ActorSystem
-import org.apache.pekko.cluster.Cluster
+import org.apache.pekko.actor.{ActorRef, ActorSystem, Address}
+import org.apache.pekko.cluster.{Cluster, MemberStatus, TestMembers}
+import org.apache.pekko.cluster.ClusterEvent._
+import org.apache.pekko.testkit.TestProbe
 import com.typesafe.config.ConfigFactory
 import org.scalatest.concurrent.Eventually
 
@@ -40,6 +42,11 @@ class ClusterMetricsSpec extends BaseSpec with Eventually {
       |""".stripMargin).withFallback(ConfigFactory.load())
 
   private var system: ActorSystem = _
+  private var listener: ActorRef = _
+
+  // a member that only the listener is told about
+  private val other = Address("pekko", SystemName, "10.0.0.1", 7355)
+  private val otherName = other.toString
 
   override def beforeAll(): Unit = {
     super.beforeAll()
@@ -54,7 +61,7 @@ class ClusterMetricsSpec extends BaseSpec with Eventually {
   "the cluster metrics" should {
     "report the members of a cluster this node has joined" in {
       val cluster = Cluster(system)
-      ClusterMetrics.monitor(system)
+      listener = ClusterMetrics.monitor(system)
       cluster.join(cluster.selfAddress)
 
       // Becoming Up and becoming leader are separate cluster events, so both are waited on. Asserting
@@ -74,6 +81,84 @@ class ClusterMetricsSpec extends BaseSpec with Eventually {
       // and the gauges really are in the registry, not just in the holders
       gaugeValue(ClusterMetrics.MemberCountMetricName, "up") should be (1.0)
     }
+
+    "report the status and reachability of each member, and the unreachable data centres" in {
+      val self = Cluster(system).selfAddress.toString
+      memberGauge(ClusterMetrics.MemberStatusMetricName, self, Some("up")) should be (1.0)
+      memberGauge(ClusterMetrics.MemberReachableMetricName, self) should be (1.0)
+      ClusterMetrics.unreachableDataCenterCount(SystemName).get should be (0L)
+      gauge(ClusterMetrics.UnreachableDataCenterCountMetricName) should be (0.0)
+    }
+
+    "follow a member through reachability and status changes, and remove its gauges when it is removed" in {
+      listener ! MemberUp(TestMembers.up(other))
+      eventually(timeout(5.seconds)) {
+        memberGauge(ClusterMetrics.MemberStatusMetricName, otherName, Some("up")) should be (1.0)
+        memberGauge(ClusterMetrics.MemberReachableMetricName, otherName) should be (1.0)
+      }
+
+      listener ! UnreachableMember(TestMembers.up(other))
+      eventually(timeout(5.seconds)) {
+        memberGauge(ClusterMetrics.MemberReachableMetricName, otherName) should be (0.0)
+        ClusterMetrics.unreachableMemberCount(SystemName).get should be (1L)
+      }
+
+      listener ! ReachableMember(TestMembers.up(other))
+      eventually(timeout(5.seconds)) {
+        memberGauge(ClusterMetrics.MemberReachableMetricName, otherName) should be (1.0)
+      }
+
+      // only the gauge for the status the member is in now is left
+      listener ! MemberLeft(TestMembers.leaving(other))
+      eventually(timeout(5.seconds)) {
+        memberGauge(ClusterMetrics.MemberStatusMetricName, otherName, Some("leaving")) should be (1.0)
+        memberGauge(ClusterMetrics.MemberStatusMetricName, otherName, Some("up")) should be (-1.0)
+      }
+
+      listener ! MemberRemoved(TestMembers.removed(other), MemberStatus.Leaving)
+      eventually(timeout(5.seconds)) {
+        memberGauge(ClusterMetrics.MemberStatusMetricName, otherName, Some("leaving")) should be (-1.0)
+        memberGauge(ClusterMetrics.MemberReachableMetricName, otherName) should be (-1.0)
+      }
+      memberGauge(ClusterMetrics.MemberReachableMetricName, Cluster(system).selfAddress.toString) should be (1.0)
+    }
+
+    "count the unreachable data centres" in {
+      listener ! UnreachableDataCenter("dc2")
+      listener ! UnreachableDataCenter("dc3")
+      eventually(timeout(5.seconds)) {
+        ClusterMetrics.unreachableDataCenterCount(SystemName).get should be (2L)
+      }
+
+      listener ! ReachableDataCenter("dc2")
+      eventually(timeout(5.seconds)) {
+        ClusterMetrics.unreachableDataCenterCount(SystemName).get should be (1L)
+      }
+    }
+
+    "remove the per member gauges when it stops monitoring" in {
+      val self = Cluster(system).selfAddress.toString
+      val probe = TestProbe()(system)
+      probe.watch(listener)
+      system.stop(listener)
+      probe.expectTerminated(listener, 10.seconds)
+
+      memberGauge(ClusterMetrics.MemberStatusMetricName, self, Some("up")) should be (-1.0)
+      memberGauge(ClusterMetrics.MemberReachableMetricName, self) should be (-1.0)
+    }
+  }
+
+  private def gauge(name: String): Double = {
+    val gauge = PekkoMetricRegistry.getRegistry.find(name).tag(ClusterMetrics.ActorSystem, SystemName).gauge()
+    if (gauge == null) -1.0 else gauge.value()
+  }
+
+  private def memberGauge(name: String, member: String, status: Option[String] = None): Double = {
+    val search = PekkoMetricRegistry.getRegistry.find(name)
+      .tag(ClusterMetrics.ActorSystem, SystemName)
+      .tag(ClusterMetrics.MemberTag, member)
+    val gauge = status.fold(search)(search.tag(ClusterMetrics.Status, _)).gauge()
+    if (gauge == null) -1.0 else gauge.value()
   }
 
   private def gaugeValue(name: String, status: String): Double = {
