@@ -71,11 +71,23 @@ com.github.pjfanning.micrometer.pekko.ClusterMetrics.monitor(system)
 - unreachableMemberCount
 - isLeader (1 when this node is the cluster leader)
 
-These are gathered by subscribing to the cluster event stream rather than by weaving. `aop.xml` excludes
-`org.apache.pekko.cluster..*` because of
-[issue 84](https://github.com/kontainers/micrometer-akka/issues/84), so an aspect based approach is closed
-off; `Cluster.subscribe` is public API and needs none. It cannot start itself either, because there is no
-safe moment for the agent to call `Cluster(system)` on an actor system that may not be a cluster at all.
+These are gathered by subscribing to the cluster event stream rather than by weaving: `Cluster.subscribe` is
+public API, so they do not depend on the internals of pekko-cluster. They cannot start themselves, because there
+is no safe moment for the agent to call `Cluster(system)` on an actor system that may not be a cluster at all.
+
+The pekko cluster modules (`org.apache.pekko.cluster..*`, including sharding, singleton, pub-sub and
+distributed data) are woven like the rest of pekko. Versions up to 2.0.0 excluded them, to work around an
+AspectJ 1.9.6 bug, [issue 84](https://github.com/kontainers/micrometer-akka/issues/84), that made the weaver fail
+on `DDataShardCoordinator`. If you see the weaver report `trouble in` a cluster class, you can put the exclusion
+back in an `aop.xml` of your own:
+
+```xml
+<aspectj>
+  <weaver>
+    <exclude within="org.apache.pekko.cluster..*"/>
+  </weaver>
+</aspectj>
+```
 
 The `pekko-cluster` dependency is `Provided`: nothing else in the library references `ClusterMetrics`, so
 if you do not call it the class is never loaded and the dependency is not needed at runtime.
