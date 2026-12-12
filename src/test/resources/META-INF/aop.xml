@@ -1,0 +1,7 @@
+<!DOCTYPE aspectj PUBLIC "-//AspectJ//DTD//EN" "http://www.eclipse.org/aspectj/dtd/aspectj.dtd">
+
+<!-- Test only: merged with the aop.xml of the library. Records what the weaver reports, so that a class it
+     fails to weave, which it otherwise only logs and then loads unwoven, fails WeavingSpec. -->
+<aspectj>
+  <weaver options="-XmessageHandlerClass:com.github.pjfanning.micrometer.pekko.RecordingWeaverMessageHandler"/>
+</aspectj>
