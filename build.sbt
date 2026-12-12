@@ -43,6 +43,8 @@ libraryDependencies ++= Seq(
   "org.aspectj" % "aspectjweaver" % aspectjweaverVersion,
   // Only needed by ClusterMetrics, which nothing else references, so users without a cluster never load it
   "org.apache.pekko" %% "pekko-cluster" % pekkoVersion % Provided,
+  // Only needed by the remote message instrumentation, which is inactive without it
+  "org.apache.pekko" %% "pekko-remote" % pekkoVersion % Provided,
   // Only needed by the persistence instrumentation, which is inert unless a PersistentActor exists
   "org.apache.pekko" %% "pekko-persistence" % pekkoVersion % Provided,
   // Only needed by the typed supervision and stash instrumentation, which is inactive without it
