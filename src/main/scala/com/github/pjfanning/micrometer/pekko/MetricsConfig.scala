@@ -40,6 +40,17 @@ object MetricsConfig {
   lazy val matchEvents: Boolean = defaultConfig.getBoolean(s"$BaseConfig.match.events")
   lazy val histogramBucketsEnabled: Boolean = defaultConfig.getBoolean(s"$BaseConfig.histogram.buckets.enabled")
   lazy val serializationEnabled: Boolean = defaultConfig.getBoolean(s"$BaseConfig.serialization.enabled")
+  lazy val remoteEnabled: Boolean = defaultConfig.getBoolean(s"$BaseConfig.remote.enabled")
+  lazy val remoteInstrumentIdentifier: Byte = {
+    val path = s"$BaseConfig.remote.instrument-identifier"
+    val identifier = defaultConfig.getInt(path)
+    // read while the remote transport is starting, so an invalid value must not be allowed to fail that
+    if (identifier >= 1 && identifier < 32) identifier.toByte
+    else {
+      logger.warn(s"$path is $identifier, but must be between 1 and 31. Using 10.")
+      10.toByte
+    }
+  }
   lazy val persistenceEnabled: Boolean = defaultConfig.getBoolean(s"$BaseConfig.persistence.enabled")
   lazy val mailboxNumberOfMessagesEnabled: Boolean =
     defaultConfig.getBoolean(s"$BaseConfig.mailbox.number-of-messages.enabled")

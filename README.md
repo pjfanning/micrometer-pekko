@@ -101,7 +101,20 @@ Serialization happens between one actor sending a message and another receiving 
 neither processingTime nor timeInMailbox. `Serializer.toBinary` and `fromBinary` are measured rather than
 the `Serialization` API, because pekko-remote looks the serializer up and calls `toBinary` directly. Only
 serializers whose classes are inside `org.apache.pekko` are woven, so serializers pekko ships are covered
-but custom ones are not. Disable with `micrometer.pekko.serialization.enabled = false`.
+but custom ones are not; the remote message metrics below cover those for remote traffic. Disable with
+`micrometer.pekko.serialization.enabled = false`.
+
+#### Remote Messages
+
+- One metric per actor system, tagged by `actorSystem` and `direction` (`inbound` or `outbound`)
+- messageSizeBytes (the serialized size of the whole message, including pekko's headers), serializationTime
+  (the time taken to serialize an outbound message or deserialize an inbound one)
+
+Measured by the Artery transport rather than by the serializer, so every remote message is covered, whatever
+serializer it went through, though without saying which one. The agent adds a `RemoteInstrument` to Artery
+itself, so nothing needs adding to `pekko.remote.artery.advanced.instruments`. Its identifier is 10; if
+another instrument in use has that identifier, change it with `micrometer.pekko.remote.instrument-identifier`.
+Classic remoting is not covered. Disable with `micrometer.pekko.remote.enabled = false`.
 
 #### Actor System
 
