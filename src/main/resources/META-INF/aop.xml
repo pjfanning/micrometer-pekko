@@ -37,6 +37,9 @@
          would otherwise produce for every woven class -->
     <aspect name="org.apache.pekko.monitor.instrumentation.PersistenceInstrumentation"
             requires="org.apache.pekko.persistence.Eventsourced"/>
+    <!-- Remote messages: deactivated when pekko-remote is not on the classpath -->
+    <aspect name="org.apache.pekko.monitor.instrumentation.RemoteInstrumentsInstrumentation"
+            requires="org.apache.pekko.remote.artery.RemoteInstrument"/>
     <!-- Serialization -->
     <aspect name="org.apache.pekko.monitor.instrumentation.SerializationInstrumentation"/>
     <aspect name="org.apache.pekko.monitor.instrumentation.ActorSystemIntoEventStreamMixin"/>
