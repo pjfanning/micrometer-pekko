@@ -19,6 +19,12 @@ package org.apache.pekko.monitor.instrumentation
 trait ActorInstrumentationAware {
   def actorInstrumentation: ActorMonitor
   def setActorInstrumentation(ai: ActorMonitor): Unit
+  /**
+   * The name of the auto group of the actor, kept for every actor, whether it is put in its auto group or
+   * not, so that its children can be named from it. Null when auto-grouping is not enabled.
+   */
+  def autoGroupName: String
+  def setAutoGroupName(name: String): Unit
 }
 
 object ActorInstrumentationAware {
@@ -27,5 +33,10 @@ object ActorInstrumentationAware {
 
     def setActorInstrumentation(ai: ActorMonitor): Unit = _ai = ai
     def actorInstrumentation: ActorMonitor = _ai
+
+    @volatile private var _autoGroupName: String = _
+
+    def setAutoGroupName(name: String): Unit = _autoGroupName = name
+    def autoGroupName: String = _autoGroupName
   }
 }

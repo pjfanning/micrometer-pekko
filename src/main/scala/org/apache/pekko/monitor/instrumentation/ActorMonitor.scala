@@ -44,6 +44,7 @@ object ActorMonitor {
 
   def createActorMonitor(cell: Cell, system: ActorSystem, ref: ActorRef, parent: ActorRef, actorCellCreation: Boolean): ActorMonitor = {
     val cellInfo = CellInfo.cellInfoFor(cell, system, ref, parent, actorCellCreation)
+    cellInfo.autoGroupName.foreach(cell.asInstanceOf[ActorInstrumentationAware].setAutoGroupName)
 
     if (cellInfo.isRouter)
       ActorMonitors.ContextPropagationOnly

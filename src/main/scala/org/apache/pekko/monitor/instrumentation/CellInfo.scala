@@ -17,12 +17,12 @@
 package org.apache.pekko.monitor.instrumentation
 
 import com.github.pjfanning.micrometer.pekko.{Entity, MetricsConfig, RouterMetrics}
-import org.apache.pekko.actor.{ActorCell, ActorRef, ActorSystem, Cell, Props, UnstartedCell}
+import org.apache.pekko.actor.{ActorCell, ActorRef, ActorRefWithCell, ActorSystem, Cell, Props, UnstartedCell}
 import org.apache.pekko.routing.{Group, NoRouter, RoutedActorCell, RoutedActorRef}
 
 case class CellInfo(entity: Entity, actorSystemName: String, isRouter: Boolean, isRoutee: Boolean, isTracked: Boolean,
     trackingGroups: List[String], actorCellCreation: Boolean, dispatcherName: String, actorClassName: String,
-    router: Option[RouterInfo] = None)
+    router: Option[RouterInfo] = None, autoGroupName: Option[String] = None)
 
 /**
  * What identifies a router. It is taken from the router itself for its routees too, so that a router and
@@ -58,6 +58,39 @@ object CellInfo {
     RouterInfo(dispatcherName, routerProps.routerConfig.getClass.getName, routeeClassName)
   }
 
+  /**
+   * The name of the auto group of an actor: its system for a guardian, `<system>/<name>` for a top level
+   * actor and `<parent's auto group>/<simple class name>` for anything below. The ActorCell and the
+   * UnstartedCell before it are both given the same name.
+   */
+  def autoGroupNameFor(cell: Cell, system: ActorSystem, ref: ActorRef, parent: ActorRef): String = {
+    ref.path.elements.size match {
+      case 0 | 1 => system.name
+      case 2     => s"${system.name}/${ref.path.name}"
+      case _     => s"${parentAutoGroupName(system, parent)}/${simpleClassName(cell.props.actorClass())}"
+    }
+  }
+
+  // A child is created by its parent, so the parent's cell has had its name set already. A parent whose
+  // cell cannot be reached, a remote one, is named by its path instead.
+  private def parentAutoGroupName(system: ActorSystem, parent: ActorRef): String = {
+    val fromCell = parent match {
+      case withCell: ActorRefWithCell => withCell.underlying match {
+          case aware: ActorInstrumentationAware => aware.autoGroupName
+          case _                                => null
+        }
+      case _ => null
+    }
+    if (fromCell != null) fromCell else cellName(system, parent)
+  }
+
+  private[instrumentation] def simpleClassName(cls: Class[_]): String = {
+    // getSimpleName can fail on nested Scala classes, see SI-2034, and is empty for an anonymous class
+    val simpleName = try cls.getSimpleName catch { case _: InternalError => "" }
+    if (simpleName.nonEmpty) simpleName
+    else cls.getName.substring(cls.getName.lastIndexOf('.') + 1)
+  }
+
   def cellInfoFor(cell: Cell, system: ActorSystem, ref: ActorRef, parent: ActorRef, actorCellCreation: Boolean): CellInfo = {
     def hasRouterProps(cell: Cell): Boolean = cell.props.deploy.routerConfig != NoRouter
 
@@ -74,7 +107,16 @@ object CellInfo {
     val category = if (isRouter || isRoutee) MetricsConfig.Router else MetricsConfig.Actor
     val entity = Entity(name, category)
     val isTracked = !isRootSupervisor && MetricsConfig.shouldTrack(category, name)
-    val trackingGroups = if(isRoutee && isRootSupervisor) List() else MetricsConfig.actorShouldBeTrackedUnderGroups(name)
+    val configuredGroups = if(isRoutee && isRootSupervisor) List() else MetricsConfig.actorShouldBeTrackedUnderGroups(name)
+    val autoGroupName =
+      if (MetricsConfig.autoGroupingEnabled) Some(autoGroupNameFor(cell, system, ref, parent)) else None
+    // Routers and routees have the router metrics, and an actor that is tracked on its own or is in a
+    // configured group is not put in an auto group as well.
+    val autoGroup = autoGroupName.filter { _ =>
+      !isRouter && !isRoutee && !isRootSupervisor && !isTracked && configuredGroups.isEmpty &&
+        MetricsConfig.shouldTrack(MetricsConfig.ActorAutoGroups, name)
+    }
+    val trackingGroups = configuredGroups ++ autoGroup
 
     val dispatcherName = dispatcherNameFor(cell)
     val router = parent match {
@@ -89,6 +131,6 @@ object CellInfo {
     }
 
     CellInfo(entity, system.name, isRouter, isRoutee, isTracked, trackingGroups, actorCellCreation,
-      dispatcherName, cell.props.actorClass().getName, router)
+      dispatcherName, cell.props.actorClass().getName, router, autoGroupName)
   }
 }
