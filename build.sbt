@@ -28,7 +28,7 @@ def sysPropOrDefault(propName: String, default: String): String = Option(System.
   case _ => default
 }
 
-val pekkoVersion = "2.0.0"
+val pekkoVersion = "2.1.0"
 val aspectjweaverVersion = "1.9.27"
 val micrometerVersion = "1.18.1"
 
